@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sys
 from pathlib import Path
 from typing import Any, Iterable
@@ -41,9 +40,23 @@ def _save_json(path: Path, data: dict[str, Any]) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def _shim_cmd(python_exe: str, harness: str, event: str, daemon_url: str) -> str:
+_CONFIGS = {
+    HarnessName.ANTIGRAVITY: ".agents/hooks.json",
+    HarnessName.CLAUDE: ".claude/settings.json",
+    HarnessName.CODEX: ".codex/hooks.json",
+}
+_EVENTS = (
+    *("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop"),
+    *("PreInvocation", "PostInvocation"),
+)
+
+
+def _shim_cmd(python_exe: str, harness: str, event: str, daemon_url: str, workspace: Path) -> str:
     # -P keeps files in the workspace from shadowing the modules the shim imports.
-    return f'"{python_exe}" -P -m offthehook.server.shim {harness} {event} --url {daemon_url}'
+    return (
+        f'"{python_exe}" -P -m offthehook.server.shim {harness} {event} '
+        f'--url {daemon_url} --workspace "{workspace}"'
+    )
 
 
 def install_hooks(
@@ -70,7 +83,7 @@ def install_hooks(
                 "SessionStart": [
                     {
                         "type": "command",
-                        "command": _shim_cmd(py, "antigravity", "SessionStart", daemon_url),
+                        "command": _shim_cmd(py, "antigravity", "SessionStart", daemon_url, root),
                         "timeout": timeout_seconds,
                     }
                 ],
@@ -80,7 +93,7 @@ def install_hooks(
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": _shim_cmd(py, "antigravity", "PreToolUse", daemon_url),
+                                "command": _shim_cmd(py, "antigravity", "PreToolUse", daemon_url, root),
                                 "timeout": timeout_seconds,
                             }
                         ],
@@ -92,7 +105,7 @@ def install_hooks(
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": _shim_cmd(py, "antigravity", "PostToolUse", daemon_url),
+                                "command": _shim_cmd(py, "antigravity", "PostToolUse", daemon_url, root),
                                 "timeout": timeout_seconds,
                             }
                         ],
@@ -101,21 +114,21 @@ def install_hooks(
                 "PreInvocation": [
                     {
                         "type": "command",
-                        "command": _shim_cmd(py, "antigravity", "PreInvocation", daemon_url),
+                        "command": _shim_cmd(py, "antigravity", "PreInvocation", daemon_url, root),
                         "timeout": timeout_seconds,
                     }
                 ],
                 "PostInvocation": [
                     {
                         "type": "command",
-                        "command": _shim_cmd(py, "antigravity", "PostInvocation", daemon_url),
+                        "command": _shim_cmd(py, "antigravity", "PostInvocation", daemon_url, root),
                         "timeout": timeout_seconds,
                     }
                 ],
                 "Stop": [
                     {
                         "type": "command",
-                        "command": _shim_cmd(py, "antigravity", "Stop", daemon_url),
+                        "command": _shim_cmd(py, "antigravity", "Stop", daemon_url, root),
                         "timeout": timeout_seconds,
                     }
                 ],
@@ -134,7 +147,7 @@ def install_hooks(
                 else:
                     handler = {
                         "type": "command",
-                        "command": _shim_cmd(py, "claude", ev, daemon_url),
+                        "command": _shim_cmd(py, "claude", ev, daemon_url, root),
                         "timeout": timeout_seconds,
                     }
                 entry: dict[str, Any] = {"hooks": [handler]}
@@ -157,7 +170,7 @@ def install_hooks(
             for ev in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"):
                 handler = {
                     "type": "command",
-                    "command": _shim_cmd(py, "codex", ev, daemon_url),
+                    "command": _shim_cmd(py, "codex", ev, daemon_url, root),
                     "timeout": timeout_seconds,
                 }
                 entry = {"matcher": "*", "hooks": [handler]} if ev in {"PreToolUse", "PostToolUse"} else {"hooks": [handler]}
@@ -212,21 +225,36 @@ def uninstall_hooks(
     return modified
 
 
-def repair_hooks(workspace_root: str | Path, daemon_url: str) -> list[str]:
-    """Reinstall hooks whose Python no longer exists, for example after a project folder was moved.
+def installed_harnesses(workspace_root: str | Path) -> list[HarnessName]:
+    """The harnesses whose hooks were installed in this workspace."""
+    root = Path(workspace_root)
+    return [
+        name
+        for name, config in _CONFIGS.items()
+        if _shim_commands(data := _load_json(root / config)) or "/hook/claude/" in json.dumps(data.get("hooks"))
+    ]
 
-    A harness ignores a hook command that cannot start, so breakpoints would silently stop working.
+
+def repair_hooks(workspace_root: str | Path, daemon_url: str) -> list[str]:
+    """Update hooks that were installed for another Python, folder or address. Never installs new ones.
+
+    A harness ignores a hook command that cannot start, and a hook ignores a daemon of another workspace.
+    So after a folder was moved, for example, breakpoints would silently stop working.
     """
     root = Path(workspace_root).resolve()
-    broken: list[str] = []
-    for harness, name in (
-        (HarnessName.ANTIGRAVITY, ".agents/hooks.json"),
-        (HarnessName.CLAUDE, ".claude/settings.json"),
-        (HarnessName.CODEX, ".codex/hooks.json"),
-    ):
-        text = json.dumps(_load_json(root / name))
-        programs = re.findall(r'"command": "\\"([^"]+)\\"(?: -P)? -m offthehook\.server\.shim ', text)
-        if any(not Path(json.loads(f'"{program}"')).exists() for program in programs):
+    outdated: list[str] = []
+    for harness in installed_harnesses(root):
+        current = {_shim_cmd(sys.executable, harness.value, event, daemon_url, root) for event in _EVENTS}
+        if not current.issuperset(_shim_commands(_load_json(root / _CONFIGS[harness]))):
             install_hooks(root, harnesses=[harness], daemon_url=daemon_url)
-            broken.append(harness.value)
-    return broken
+            outdated.append(harness.value)
+    return outdated
+
+
+def _shim_commands(data: Any) -> list[str]:
+    if isinstance(data, dict):
+        command = data.get("command")
+        if isinstance(command, str) and "offthehook.server.shim" in command:
+            return [command]
+        return [found for value in data.values() for found in _shim_commands(value)]
+    return [found for value in data for found in _shim_commands(value)] if isinstance(data, list) else []

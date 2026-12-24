@@ -145,7 +145,7 @@ def test_codex_patches_declare_what_they_change(tmp_path: Path) -> None:
 def test_hooks_that_point_to_a_missing_python_are_repaired(tmp_path: Path) -> None:
     install_hooks(tmp_path, harnesses=["claude"], python_executable=str(tmp_path / "moved/.venv/bin/python"))
     install_hooks(tmp_path, harnesses=["codex"])
-    assert repair_hooks(tmp_path, "http://127.0.0.1:1234") == ["claude"]
+    assert repair_hooks(tmp_path, "http://127.0.0.1:1234") == ["claude", "codex"]  # Codex had another address.
     text = (tmp_path / ".claude/settings.json").read_text(encoding="utf-8")
     assert "moved" not in text and "http://127.0.0.1:1234" in text
     assert repair_hooks(tmp_path, "http://127.0.0.1:1234") == []

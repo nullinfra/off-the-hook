@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>How OffTheHook Works</title><link rel="stylesheet" href="style.css"></head><body>
+<header><h1>How OffTheHook works</h1><p>Why a breakpoint does not depend on the command, the model or the year.</p><small>OffTheHook 0.1.0 · 24 December 2026</small></header>
+
+<h2>The problem with reading commands</h2>
+<p>The first version looked at the text of each command. It had lists of programs that read files (<code>cat</code>, <code>sed</code>, <code>grep</code>) and that write them. That can never be complete. <code>python3 summarize.py</code> says nothing about which files it opens, and no list contains a tool that does not exist yet. Anything unknown slipped past.</p>
+<p>The parser and its lists are gone. OffTheHook now asks a different question: <strong>not “what does this command look like?” but “what is happening to this file?”</strong></p>
+
+<h2>Exact mode: the kernel asks first</h2>
+<p>A program cannot touch the disk by itself. It has to ask the Linux kernel, through a <em>system call</em>. <code>oth run</code> uses a kernel feature called seccomp user notification, which holds a program inside such a call until another program answers.</p>
+<figure><svg viewBox="0 0 680 262" font-family="Noto Sans" font-size="12" fill="#1b2433" role="img" aria-label="A program's request to open a file is held by the kernel, checked by the supervisor, and decided in the debugger">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="#1d4f9f"/></marker></defs>
+<g fill="#f3f6fb" stroke="#94a3b8"><rect x="8" y="26" width="168" height="66" rx="5"/><rect x="256" y="26" width="168" height="66" rx="5" fill="#e3ecf9" stroke="#1d4f9f"/><rect x="504" y="26" width="168" height="66" rx="5"/><rect x="256" y="178" width="168" height="66" rx="5"/><rect x="504" y="178" width="168" height="66" rx="5" fill="#fff7e6" stroke="#b45309"/></g>
+<g text-anchor="middle"><g font-weight="600"><text x="92" y="54">Any program</text><text x="340" y="54">Linux kernel</text><text x="588" y="54">File on disk</text><text x="340" y="206">Supervisor</text><text x="588" y="206">You, in the debugger</text></g>
+<g font-size="10.5" fill="#475569"><text x="92" y="73">started by the agent</text><text x="340" y="73">holds the program</text><text x="588" y="73">not opened yet</text><text x="340" y="225">which file? which action?</text><text x="588" y="225">resume or deny</text></g></g>
+<g stroke="#1d4f9f" stroke-width="1.6" fill="none" marker-end="url(#a)"><path d="M176 59H252"/><path d="M322 92V174"/><path d="M358 178V96"/><path d="M424 200H500"/><path d="M504 222H428"/><path d="M424 59H500" stroke-dasharray="5 4"/></g>
+<g font-size="10.5" fill="#1d4f9f"><text x="214" y="50" text-anchor="middle">1 “open”</text><text x="314" y="138" text-anchor="end">2 may it?</text><text x="462" y="192" text-anchor="middle">3 ask</text><text x="462" y="240" text-anchor="middle">4 answer</text><text x="366" y="138">5 yes or no</text><text x="462" y="50" text-anchor="middle">6 only if yes</text></g></svg>
+<figcaption>If no breakpoint covers the file, steps 3 and 4 are skipped and the program continues at once.</figcaption></figure>
+<p>The supervisor finds out which file is meant the way the kernel would: from the program’s own current folder, following links, and allowing for sandboxes that show the workspace under another path. The breakpoint is therefore compared with the real file and not with how somebody wrote its name.</p>
+
+<h2>Why a new command cannot slip past</h2>
+<ol>
+<li>To read or write a file on disk, a program needs an open handle to it. To run one, it needs an <code>exec</code> call.</li>
+<li>Only a few system calls can create such a handle from a name. All of them are held: <code>open</code>, <code>openat</code>, <code>openat2</code> and <code>creat</code>. So are the calls that act on a name directly: rename, link, delete, create, truncate and run.</li>
+<li>Two features could get a file open without those calls: <code>io_uring</code> and file handles. Both are refused. Programs cope with this, because containers and older kernels often refuse them too.</li>
+<li>System calls are numbered. All up to 471, the newest in Linux 7.3, are accounted for. Any higher number is answered with “does not exist”. If a future kernel adds another way to open files, programs under <code>oth run</code> do not get it, and normally fall back to the calls that are watched.</li>
+<li>Every process that a watched program starts is watched too, and no program can remove the filter from itself.</li>
+</ol>
+<p>So a program that starts under <code>oth run</code> and opens a file by name must pass the check, whoever wrote it and whatever it is called. The command text appears nowhere in this argument.</p>
+<div class="note"><p><strong>What this does not prove.</strong> It is an argument about opening files, not a formal proof of the whole program. It does not cover contents that are reached without opening the file, processes outside <code>oth run</code>, programs that attack the check itself, or bugs in OffTheHook. <em>Limits and test results</em> lists these cases.</p></div>
+
+<h2>Precaution mode: admitting what is not known</h2>
+<p>macOS and Windows offer no comparable feature to ordinary programs. The same is true on Linux if you start the agent without <code>oth run</code>. OffTheHook then only knows what the agent announces through its hooks.</p>
+<table><thead><tr><th style="width:42%">The agent announces</th><th>OffTheHook</th></tr></thead>
+<tr><td>A file tool with a path, such as Read</td><td>compares the path with your breakpoints, exactly</td></tr>
+<tr><td>A tool known to touch no files</td><td>lets it pass</td></tr>
+<tr><td>A shell command, or a tool it does not know</td><td>pauses if a file, folder, stage or rule breakpoint is set, because the call might reach it</td></tr></table>
+<p>Lists of tool names still exist here, but they can only <em>remove</em> a pause for tools that are understood. A tool that is missing from the list causes an extra pause and not a missed one. This relies on the agent running its hooks and naming its files truthfully.</p>
+
+<h2>Upper and lower case</h2>
+<p>On most Macs and Windows computers, <code>Brief.md</code> and <code>brief.md</code> are the same file. On most Linux computers they are two. OffTheHook asks the folder itself instead of assuming it from the system, so breakpoints hold in both cases.</p>
+
+<h2>Which tool call was it?</h2>
+<p>The agent’s hooks say when a tool call starts and ends. File accesses in between are linked to that call. Background jobs that a call leaves behind are still watched after it ends. What the agent does for itself between calls, such as saving its own settings, does not trigger breakpoints. While the agent starts up, breakpoints on files, stages and rules apply, because that is when it loads its instruction files.</p>
+
+<h2>Only where you installed it</h2>
+<ul><li>Only <code>oth install</code> adds hooks, and only to the project you name. <code>oth serve</code> and <code>oth run</code> never do. They update hooks that are already there, for example after you move the folder.</li>
+<li>Before a hook sends anything, it checks that the program at its address is an OffTheHook daemon for the same project. If not, it stays silent and the agent continues normally.</li>
+<li>All parts run on your computer. By default, the daemon only accepts connections from it.</li></ul>
+
+<h2>Where to find it in the code</h2>
+<table><thead><tr><th style="width:40%">File in <code>src/offthehook</code></th><th>Job</th></tr></thead>
+<tr><td><code>tracer/seccomp.py</code></td><td>the kernel filter and the lists of system calls</td></tr>
+<tr><td><code>tracer/effects.py</code></td><td>turns a held call into “this action on this file”</td></tr>
+<tr><td><code>tracer/supervisor.py</code></td><td>decides which calls to ask about, and tells the agent’s work from its housekeeping</td></tr>
+<tr><td><code>debugger/access.py</code></td><td>what is known about a call, and whether that is complete</td></tr>
+<tr><td><code>debugger/breakpoints.py</code></td><td>compares accesses with breakpoints</td></tr>
+<tr><td><code>engine/session.py</code></td><td>pauses, recording and workspace rules</td></tr>
+<tr><td><code>workspace/names.py</code></td><td>when two spellings mean the same file</td></tr>
+<tr><td><code>server/shim.py</code></td><td>the small program that an agent’s hooks start</td></tr></table>
+</body></html>

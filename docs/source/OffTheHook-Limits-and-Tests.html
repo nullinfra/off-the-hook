@@ -1,0 +1,61 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>OffTheHook Limits and Test Results</title><link rel="stylesheet" href="style.css"></head><body>
+<header><h1>Limits and test results</h1><p>What OffTheHook can promise, what it cannot, and what was tested where.</p><small>OffTheHook 0.1.0 · State of 24 December 2026</small></header>
+
+<h2>In short</h2>
+<table><thead><tr><th style="width:38%">Where the agent runs</th><th style="width:27%">Breakpoints</th><th>Tested</th></tr></thead>
+<tr><td>Linux, with <code>oth run</code></td><td class="yes">Exact</td><td>Yes, on one x86-64 computer</td></tr>
+<tr><td>Linux container, with <code>oth run</code></td><td class="yes">Exact</td><td>Yes, in Docker on that computer</td></tr>
+<tr><td>Linux on ARM64 or RISC-V</td><td class="part">Exact by design</td><td>Only the kernel filter, not on such a computer</td></tr>
+<tr><td>Windows, inside WSL 2</td><td class="part">Exact by design</td><td class="no">No</td></tr>
+<tr><td>Linux, without <code>oth run</code></td><td class="part">Precautionary</td><td>Yes</td></tr>
+<tr><td>macOS or Windows, directly</td><td class="part">Precautionary</td><td class="no">No, only simulated on Linux</td></tr></table>
+<p>“Exact” means that a program stops when it is about to touch the file. “Precautionary” means that every call that might touch it pauses, so expect more pauses than necessary.</p>
+<div class="note"><p><strong>OffTheHook is a debugger, not a security barrier.</strong> It reliably shows you what a normal agent does. Do not use it to contain a program that you do not trust.</p></div>
+
+<h2>What can get past a breakpoint in exact mode</h2>
+<table><thead><tr><th style="width:30%">Case</th><th>Why</th></tr></thead>
+<tr><td>The contents exist somewhere else</td><td>A breakpoint watches a file, not its text. <code>git show HEAD:notes.md</code> prints a committed version from git’s own storage without opening <code>notes.md</code>. The same goes for copies made earlier and for text the agent already has in its conversation. <em>Confirmed by test.</em></td></tr>
+<tr><td>Work done by a program that was already running</td><td>Only the agent and what it starts are watched. The Docker service, a database or an editor that was open before is not.</td></tr>
+<tr><td>Files the agent loads for itself</td><td>Between tool calls, what the agent’s own program reads counts as housekeeping. A file that you attach to a prompt may be loaded this way.</td></tr>
+<tr><td>The same program, again</td><td>After Resume, a program is not stopped again by the same breakpoint during that tool call. The next call pauses again.</td></tr>
+<tr><td>A file that is already open</td><td>The check happens on opening. A program that opened the file before you set the breakpoint can go on reading it.</td></tr>
+<tr><td>The daemon is not running</td><td>If <code>oth serve</code> stops, paused programs are released and nothing pauses until it is back. This is deliberate, so that OffTheHook cannot freeze your agent.</td></tr>
+<tr><td>An error inside OffTheHook</td><td>If checking a call fails unexpectedly, the call continues and the error is reported.</td></tr>
+<tr><td>A program that attacks the check</td><td>It could change the file name in memory between the check and the opening, or pose as an OffTheHook hook.</td></tr>
+<tr><td>Layered file systems</td><td>A sandbox that shows the workspace through an overlay, instead of the folder itself, may hide which file is meant. <em>Not tested.</em></td></tr></table>
+
+<h2>What precaution mode depends on</h2>
+<ul><li>The agent has to run its hooks, and its file tools have to name the file they really use.</li>
+<li>If the hooks cannot reach the daemon, calls continue without a pause.</li>
+<li>Files read by the agent’s own program without a tool call are not seen.</li>
+<li>With <code>oth install --claude-http</code>, Claude Code contacts the address directly. The check that it belongs to this project is then skipped.</li></ul>
+
+<h2>Side effects and requirements</h2>
+<table><thead><tr><th style="width:30%">Topic</th><th>What to expect</th></tr></thead>
+<tr><td>Speed</td><td>Starting through <code>oth run</code> adds about 0.4 seconds. Reading 3,000 small files with one command took 1.04 seconds instead of 0.01, start included. That is about 0.2 milliseconds per file.</td></tr>
+<tr><td><code>sudo</code></td><td>Does not work inside <code>oth run</code>. The kernel requires that programs under such a filter cannot gain privileges.</td></tr>
+<tr><td>Long pauses in a command</td><td>The agent’s own time limit keeps running. For Claude Code, <code>oth run</code> raises the default to 10 minutes. When the limit is reached, the agent ends the command and the pause disappears.</td></tr>
+<tr><td>Long pauses at a hook</td><td>After 4 minutes without an answer, OffTheHook hands the decision to the agent’s own permission prompt.</td></tr>
+<tr><td>Workspace rules</td><td>In Debug mode, rules block the agent’s own file tools. If a program breaks a rule, that is recorded but not blocked. A Policy violation breakpoint can pause it.</td></tr>
+<tr><td>Token counts</td><td>These are estimates. For commands, they are limited by the length of the output.</td></tr>
+<tr><td>New system calls</td><td>A program that needs a system call newer than Linux 7.3, and has no fallback, will not work under <code>oth run</code> until OffTheHook is updated.</td></tr>
+<tr><td>Requirements</td><td>Linux 5.9 or later on x86-64, ARM64 or RISC-V, and Python 3.11 or later. Where exact mode is not possible, <code>oth run</code> says so and starts the agent anyway.</td></tr></table>
+
+<h2>Test results</h2>
+<p>Test computer: Linux 7.3.8 (CachyOS), x86-64, Python 3.14. The full suite gave <strong>126 passed, 4 skipped</strong>. The 4 skipped tests need a file system that ignores case. Another test creates one and runs them there, and they pass.</p>
+<table><thead><tr><th style="width:36%">Tested</th><th>Result</th></tr></thead>
+<tr><td>Real programs in exact mode</td><td><span class="yes">Pass.</span> Shell tools, Python, a C program that builds the file name in secret, a static Go program, sandboxes, links and background jobs</td></tr>
+<tr><td>Do the tests notice a broken filter?</td><td><span class="yes">Yes.</span> With the detection of file opens removed on purpose, 33 tests failed. This was done on an earlier version of the suite.</td></tr>
+<tr><td>Kernel filter, call by call</td><td><span class="yes">Pass</span> for x86-64, 32-bit x86, ARM64 and RISC-V, against the kernel’s own lists</td></tr>
+<tr><td>Claude Code, Codex and Antigravity</td><td><span class="yes">Pass.</span> With their real models, each ran a <code>perl</code> command with a wildcard, paused once on the right file, and finished after Resume</td></tr>
+<tr><td>Only acts where installed</td><td><span class="yes">Pass.</span> Hooks send nothing to other programs or to daemons of other projects, and nothing is installed without <code>oth install</code></td></tr>
+<tr><td>Docker, <code>python:3.12-slim</code></td><td><span class="yes">Pass:</span> 108 passed, 16 skipped, mostly because the image lacks tools they need. Run shortly before the last changes to hooks and installation.</td></tr>
+<tr><td>Debugger page</td><td>Checked by hand in Chromium: pause, resume, deny and the precaution notice</td></tr></table>
+
+<h2>Not tested</h2>
+<ul><li>macOS and Windows, directly or through WSL 2</li>
+<li>Real ARM64 or RISC-V computers, and Linux kernels other than 7.3.8</li>
+<li>The GitHub workflow in <code>.github/workflows/tests.yml</code>. It is ready to run the tests on Linux, Linux on ARM, macOS and Windows, but has never run, because the project is not on GitHub.</li>
+<li>Long sessions of daily work. The live runs were short.</li></ul>
+<p>The most useful next step is to run that workflow. It would replace the simulation of macOS and Windows with real results.</p>
+</body></html>

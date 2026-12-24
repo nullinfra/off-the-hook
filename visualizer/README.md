@@ -14,9 +14,10 @@ The debugger connects to the OffTheHook daemon and displays live hook calls, pol
    npm --prefix visualizer run dev -- --strictPort
    ```
 3. Open [the debugger](http://localhost:5173/).
-4. In a third terminal, start your harness in the workspace through `oth run`. **File access** in the debugger changes to **Watched**.
+4. In a third terminal, install the hooks once, then start your harness in the workspace through `oth run`. **File access** in the debugger changes to **Watched**.
    ```bash
    cd discovery-to-scope
+   ../.venv/bin/oth install . --harness claude
    ../.venv/bin/oth run -- claude
    ```
 

@@ -1,0 +1,64 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>OffTheHook User Guide</title><link rel="stylesheet" href="style.css"></head><body>
+<header><h1>User guide</h1><p>Pause an AI coding agent just before it touches a file you care about.</p><small>OffTheHook 0.1.0 · 24 December 2026</small></header>
+
+<p>OffTheHook is a debugger for agents such as Claude Code, Codex and Antigravity. You mark a file and choose an action, for example <em>Read</em>. When the agent, or any program it starts, is about to do that, everything stops until you decide.</p>
+
+<h2>Start here</h2>
+<p>You need Linux, Python 3.11 or later, and Node.js for the debugger page. macOS and Windows work differently: see <em>If you are not on Linux</em>.</p>
+<h3>1. Set up OffTheHook once</h3>
+<pre><code>cd /path/to/OffTheHook
+python3 -m venv .venv
+.venv/bin/pip install -e .
+npm --prefix visualizer ci
+export OTH="$PWD/.venv/bin/oth"   # a shortcut for the commands below</code></pre>
+<h3>2. Install it in one project</h3>
+<pre><code>cd /path/to/your-project
+$OTH install . --harness claude      # or codex, or antigravity</code></pre>
+<p>This is the only command that adds OffTheHook to a project. <strong>Projects where you have not run it are never affected.</strong></p>
+<h3>3. Start the three parts, each in its own terminal</h3>
+<p>The shortcut <code>$OTH</code> only exists in the terminal where you set it, so set it again in each new one.</p>
+<pre><code>$OTH serve /path/to/your-project                          # the daemon
+npm --prefix /path/to/OffTheHook/visualizer run dev       # the debugger page
+cd /path/to/your-project &amp;&amp; $OTH run -- claude            # the agent</code></pre>
+<p>Open <code>http://localhost:5173</code>. Check that <strong>File access</strong> says <strong>Watched</strong>. That means breakpoints are exact.</p>
+
+<h2>Set a breakpoint</h2>
+<p>Click the round marker beside a file, folder or stage, then tick one or more actions. A breakpoint on a folder covers everything in it.</p>
+<table><thead><tr><th style="width:17%">Action</th><th>Pauses before</th></tr></thead>
+<tr><td>Read</td><td>a program gets the contents: it opens the file for reading, runs it, or moves or links it somewhere else</td></tr>
+<tr><td>Write</td><td>the file is created, or its contents are written</td></tr>
+<tr><td>Edit</td><td>a file that already exists is changed, moved or deleted</td></tr>
+<tr><td>Search</td><td>the names in a folder are listed</td></tr></table>
+
+<h2>When something pauses</h2>
+<figure><img src="debugger.png" alt="The debugger paused on call-notes.md"><figcaption>The command was <code>python3 summarize.py --all</code>, which says nothing about files. OffTheHook still stopped <code>awk</code>, one of the programs it started, before it could read <code>call-notes.md</code>. (Demonstration with a stand-in for the agent.)</figcaption></figure>
+<table><thead><tr><th style="width:17%">Button</th><th>What happens</th></tr></thead>
+<tr><td>Resume</td><td>The program continues. It does not pause again at this breakpoint during the same tool call.</td></tr>
+<tr><td>Step</td><td>The program continues, and the next tool call or end of turn pauses.</td></tr>
+<tr><td>Deny</td><td>The program gets “Permission denied”, and the agent is told that you refused.</td></tr></table>
+<p><strong>Paused as a precaution</strong> means that OffTheHook cannot see what the call will do, only that it might reach your breakpoint. This happens when the agent was not started with <code>oth run</code> on Linux.</p>
+
+<h2>Observe or Debug</h2>
+<p>Breakpoints work in both modes. The mode only decides what happens when the agent breaks a workspace rule, such as reading a file that the current stage does not list. <strong>Observe</strong> records it. <strong>Debug</strong> also blocks the agent’s own file tools. Start in Debug with <code>oth serve --mode debug</code>, or switch in the debugger.</p>
+
+<h2>Remove it</h2>
+<pre><code>$OTH uninstall /path/to/your-project</code></pre>
+<p>Your other hooks stay as they are. Recordings and breakpoints stay in the project’s <code>.offthehook</code> folder, which you can delete.</p>
+
+<h2>If you are not on Linux</h2>
+<p>For exact breakpoints on macOS or Windows, run <code>oth serve</code> and the agent inside Linux: a container or, on Windows, WSL 2. The container setup was tested on a Linux computer only, and WSL 2 has not been tested.</p>
+<pre><code>docker run -it -p 127.0.0.1:8765:8765 -v "$PWD":/ws -w /ws &lt;your image&gt; bash
+oth install /ws --harness claude
+oth serve /ws --host 0.0.0.0 &amp;
+oth run -- claude</code></pre>
+<p>The image must contain OffTheHook and your agent. Without Linux, you get precautionary pauses instead. That mode has not been tested on a real Mac or Windows computer.</p>
+
+<h2>Common problems</h2>
+<table><thead><tr><th style="width:36%">You see</th><th>What to do</th></tr></thead>
+<tr><td>“OffTheHook is not installed in …”</td><td>Run the <code>oth install</code> command that the message shows.</td></tr>
+<tr><td>“Another program is using port 8765”</td><td>Use another port everywhere: <code>oth serve . --port 8766</code> and <code>oth run --url http://127.0.0.1:8766 -- claude</code>. Then change the daemon address in the debugger’s settings, at the top right.</td></tr>
+<tr><td>“The daemon at … serves …, not this folder”</td><td>That daemon belongs to another project. Start one for this project on another port.</td></tr>
+<tr><td>File access: Not watched</td><td>Start the agent with <code>oth run</code>. If you did, read the message it prints at the start. It says why it cannot watch.</td></tr>
+<tr><td>Codex pauses, but the tool call has no name</td><td>Codex only runs hooks in folders it trusts. Type <code>/hooks</code> in Codex and approve them.</td></tr>
+<tr><td>“A hook blocked the turn from ending 9 consecutive times”</td><td>If you used <code>/goal</code> in Claude Code, it is probably that: a goal keeps the agent from stopping until its condition is met. Type <code>/goal clear</code>. OffTheHook’s own end-of-turn check blocks at most once in a row.</td></tr></table>
+</body></html>

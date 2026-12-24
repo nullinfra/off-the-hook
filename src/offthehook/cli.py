@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import socket
 from pathlib import Path
 from typing import Optional
 
@@ -8,7 +9,7 @@ import typer
 import uvicorn
 
 from offthehook.adapters.codex import generate_starlark_execpolicy
-from offthehook.adapters.installer import install_hooks, repair_hooks, uninstall_hooks
+from offthehook.adapters.installer import install_hooks, installed_harnesses, repair_hooks, uninstall_hooks
 from offthehook.engine.session import EnforcementMode
 from offthehook.protocol.events import HarnessName
 from offthehook.recorder.replay import ReplayEngine
@@ -105,8 +106,17 @@ def serve(
     budget: int = typer.Option(8000, help="Per-stage token budget"),
 ) -> None:
     """Start the local OffTheHook FastAPI + WebSocket debugger daemon."""
-    for name in repair_hooks(workspace, f"http://{host}:{port}"):
-        typer.echo(f"Reinstalled the {name} hooks. They pointed to a Python that no longer exists.")
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1" if host == "0.0.0.0" else host, port)) == 0:
+            typer.echo(f"Another program is using port {port}. Choose a different one, for example --port {port + 1}.")
+            raise typer.Exit(code=1)
+    address = f"http://{'127.0.0.1' if host == '0.0.0.0' else host}:{port}"
+    for name in repair_hooks(workspace, address):
+        typer.echo(f"Updated the {name} hooks for this folder, Python and address.")
+    if not (installed := installed_harnesses(workspace)):
+        typer.echo("OffTheHook is not installed in this workspace. Use `oth install` to add its hooks.")
+    else:
+        typer.echo(f"Installed here for: {', '.join(harness.value for harness in installed)}")
     fastapi_app = create_app(workspace_root=workspace, mode=mode, token_budget=budget)
     typer.echo(f"OffTheHook daemon listening on http://{host}:{port} (mode={mode.value}, ws={workspace.resolve()})")
     uvicorn.run(fastapi_app, host=host, port=port)

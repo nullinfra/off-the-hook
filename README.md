@@ -4,6 +4,14 @@ A pure-Python toolbox for **ICM (Interpretable Context Methodology)** workspace 
 
 Designed to be **completely UI-agnostic**: consume it directly as a Python library or connect any external UI (Web, TUI, IDE panel, Antigravity side-pane plugin) to its FastAPI REST + WebSocket daemon.
 
+## Documentation
+
+- [User guide](docs/OffTheHook-User-Guide.pdf): install it in a project, set breakpoints, fix common problems
+- [How it works](docs/OffTheHook-How-It-Works.pdf): the mechanism and the reasoning behind it
+- [Limits and test results](docs/OffTheHook-Limits-and-Tests.pdf): what it cannot do, and what was tested where
+
+Their sources are in `docs/source`. Rebuild them with `docs/build.sh`.
+
 ## Features
 
 - **`offthehook.workspace`**: Parses ICM workspaces into a typed L0–L4 `WorkspaceGraph` (`AGENTS.md`, `CONTEXT.md` contracts with Working/Reference inputs and `Do NOT load`, `_shared/` Factory vs. `output/` Product, `check.md` verdicts) plus programmatic Walk Test, link checks, and quote verification.
@@ -38,12 +46,14 @@ oth install /path/to/icm-workspace --harness antigravity --harness claude --harn
 oth serve /path/to/icm-workspace --port 8765
 ```
 
-In a second terminal, start the harness through OffTheHook. `oth run` also installs or repairs the hooks of a harness it knows.
+In a second terminal, start the harness through OffTheHook.
 
 ```bash
 cd /path/to/icm-workspace
 oth run -- claude
 ```
+
+OffTheHook does nothing in a project until you run `oth install` there. `oth serve` and `oth run` never install hooks, they only update ones that are already installed, for example after the folder was moved. A hook sends nothing unless the daemon at its address serves the same project. `oth uninstall` removes the hooks. If port 8765 is taken, use another one with `oth serve --port 8766` and `oth run --url http://127.0.0.1:8766`.
 
 ## How breakpoints work
 
@@ -72,6 +82,7 @@ Whether `Brief.md` and `brief.md` are the same file is asked of the folder itsel
 
 Limits:
 
+- A breakpoint watches a file, not its contents. A copy made earlier or an old version in the git history (`git show HEAD:file`) can be read without a pause.
 - This is a debugger, not a security sandbox. A program that works against you could swap a path after it was checked.
 - Only the harness and the programs it starts are watched. Work handed to something already running, such as the Docker daemon, is not seen.
 - `sudo` and other setuid programs do not gain privileges under `oth run`.

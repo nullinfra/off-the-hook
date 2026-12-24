@@ -21,6 +21,7 @@ import httpx
 import pytest
 import uvicorn
 
+from offthehook.adapters import install_hooks
 from offthehook.server import create_app
 from offthehook.tracer.seccomp import unsupported_reason
 
@@ -52,6 +53,8 @@ class Session:
         threading.Thread(target=self.server.run, daemon=True).start()
         self.api = httpx.Client(base_url=self.url, timeout=10)
         wait_for(lambda: self.server.started)
+        if harness != "none":
+            install_hooks(workspace, harnesses=[harness], daemon_url=self.url)
         self.process = subprocess.Popen(
             [
                 *(sys.executable, "-P", "-m", "offthehook.tracer", "--url", self.url, "--harness", harness, "--"),

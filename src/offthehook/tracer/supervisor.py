@@ -24,7 +24,7 @@ from offthehook.tracer.effects import EffectReader, Unreadable
 from offthehook.tracer.seccomp import Listener, Notification
 
 _Process = tuple[int, int]  # The start time tells apart two processes that got the same id.
-_SHIM = re.compile(r'"[^"]+" -P -m offthehook\.server\.shim \w+ \w+ --url \S+')
+_SHIM = re.compile(r'"[^"]+" -P -m offthehook\.server\.shim \w+ \w+ --url \S+ --workspace "[^"]+"')
 _FIRST_HOOK_SECONDS = 20.0
 
 

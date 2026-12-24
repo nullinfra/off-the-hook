@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
-from offthehook.adapters.installer import get_adapter, install_hooks
+from offthehook.adapters.installer import get_adapter, installed_harnesses
 from offthehook.debugger.breakpoints import Breakpoint, BreakpointSpec
 from offthehook.debugger.hold_queue import HoldResolution
 from offthehook.engine.session import EnforcementMode, ICMEngine
@@ -41,7 +41,6 @@ class ChatRequest(BaseModel):
     effort: str = "low"
     permission_mode: str = "acceptEdits"
     resume_session_id: str | None = None
-    auto_install_hooks: bool = True
     daemon_url: str = "http://127.0.0.1:8765"
 
 
@@ -233,16 +232,12 @@ def create_app(
         if not claude_bin:
             raise HTTPException(status_code=404, detail="Claude CLI ('claude') not found in PATH or ~/.local/bin.")
 
-        if req.auto_install_hooks:
-            install_hooks(
-                engine.workspace_root,
-                harnesses=[HarnessName.CLAUDE],
-                daemon_url=req.daemon_url,
-            )
+        if HarnessName.CLAUDE not in installed_harnesses(engine.workspace_root):
+            raise HTTPException(status_code=409, detail="OffTheHook is not installed here. Run: oth install --harness claude")
 
         cmd = [
             *(sys.executable, "-P", "-m", "offthehook.tracer", "--url", req.daemon_url),
-            *("--harness", "claude" if req.auto_install_hooks else "none", "--"),
+            *("--harness", "claude", "--"),
             claude_bin,
             "-p",
             req.prompt,

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import NoReturn
 from uuid import uuid4
 
-from offthehook.adapters.installer import install_hooks
+from offthehook.adapters.installer import installed_harnesses, repair_hooks
 from offthehook.protocol.events import HarnessName
 from offthehook.tracer import seccomp
 
@@ -35,7 +35,10 @@ def launch(command: list[str], url: str = "http://127.0.0.1:8765", harness: str 
     if workspace is None:
         _say(f"No daemon answers at {url}. Breakpoints start working once `oth serve` runs.")
     elif known:
-        install_hooks(workspace, harnesses=[known], daemon_url=url)
+        if problem := _not_set_up(known, workspace, url):
+            _say(problem)
+            return 2
+        repair_hooks(workspace, url)
 
     environment = dict(os.environ)
     if known == HarnessName.CLAUDE:
@@ -50,6 +53,22 @@ def launch(command: list[str], url: str = "http://127.0.0.1:8765", harness: str 
     _say(f"File accesses cannot be observed here: {reason}.")
     _say("Breakpoints will pause every call that might reach them." if known else "Breakpoints need hooks here.")
     return _run_plainly(command, environment)
+
+
+def _not_set_up(harness: HarnessName, workspace: str, url: str) -> str | None:
+    """Why this harness cannot be debugged here yet. Installing hooks is left to the user."""
+    here = Path.cwd().resolve()
+    if not here.is_relative_to(Path(workspace).resolve()):
+        return (
+            f"The daemon at {url} serves {workspace}, not this folder.\n"
+            "Start one for this project with `oth serve . --port 8766` and add `--url http://127.0.0.1:8766` here."
+        )
+    if harness not in installed_harnesses(workspace):
+        return (
+            f"OffTheHook is not installed in {workspace}.\n"
+            f'Install it with: oth install "{workspace}" --harness {harness.value}'
+        )
+    return None
 
 
 def _run_plainly(command: list[str], environment: dict[str, str]) -> int:
