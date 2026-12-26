@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>OffTheHook Limits and Test Results</title><link rel="stylesheet" href="style.css"></head><body>
-<header><h1>Limits and test results</h1><p>What OffTheHook can promise, what it cannot, and what was tested where.</p><small>OffTheHook 0.1.0 · State of 24 December 2026</small></header>
+<header><h1>Limits and test results</h1><p>What OffTheHook can promise, what it cannot, and what was tested where.</p><small>OffTheHook 0.1.0 · State of 26 December 2026</small></header>
 
 <h2>In short</h2>
 <table><thead><tr><th style="width:38%">Where the agent runs</th><th style="width:27%">Breakpoints</th><th>Tested</th></tr></thead>
@@ -39,7 +39,7 @@
 <tr><td>Workspace rules</td><td>In Debug mode, rules block the agent’s own file tools. If a program breaks a rule, that is recorded but not blocked. A Policy violation breakpoint can pause it.</td></tr>
 <tr><td>Token counts</td><td>These are estimates. For commands, they are limited by the length of the output.</td></tr>
 <tr><td>New system calls</td><td>A program that needs a system call newer than Linux 7.3, and has no fallback, will not work under <code>oth run</code> until OffTheHook is updated.</td></tr>
-<tr><td>Requirements</td><td>Linux 5.9 or later on x86-64, ARM64 or RISC-V, and Python 3.11 or later. Where exact mode is not possible, <code>oth run</code> says so and starts the agent anyway.</td></tr></table>
+<tr><td>Requirements</td><td>Linux 5.9 or later on x86-64, ARM64 or RISC-V, and Python 3.11 or later. If <code>kernel.yama.ptrace_scope</code> is 2 or higher, exact mode also needs root. Where exact mode is not possible, <code>oth run</code> says so and starts the agent anyway.</td></tr></table>
 
 <h2>Test results</h2>
 <p>Test computer: Linux 7.3.8 (CachyOS), x86-64, Python 3.14. The full suite gave <strong>126 passed, 4 skipped</strong>. The 4 skipped tests need a file system that ignores case. Another test creates one and runs them there, and they pass.</p>
@@ -55,7 +55,7 @@
 <h2>Not tested</h2>
 <ul><li>macOS and Windows, directly or through WSL 2</li>
 <li>Real ARM64 or RISC-V computers, and Linux kernels other than 7.3.8</li>
-<li>The GitHub workflow in <code>.github/workflows/tests.yml</code>. It is ready to run the tests on Linux, Linux on ARM, macOS and Windows, but has never run, because the project is not on GitHub.</li>
+<li>The GitHub workflow in <code>.github/workflows/tests.yml</code>. It runs the tests on Linux, Linux on ARM, macOS and Windows whenever the project is pushed to GitHub. This document does not include its results.</li>
 <li>Long sessions of daily work. The live runs were short.</li></ul>
-<p>The most useful next step is to run that workflow. It would replace the simulation of macOS and Windows with real results.</p>
+<p>The most useful next step is to review the results of that workflow. They would replace the simulation of macOS and Windows with real results.</p>
 </body></html>

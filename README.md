@@ -17,14 +17,14 @@ Their sources are in `docs/source`. Rebuild them with `docs/build.sh`.
 - **`offthehook.workspace`**: Parses ICM workspaces into a typed L0–L4 `WorkspaceGraph` (`AGENTS.md`, `CONTEXT.md` contracts with Working/Reference inputs and `Do NOT load`, `_shared/` Factory vs. `output/` Product, `check.md` verdicts) plus programmatic Walk Test, link checks, and quote verification.
 - **`offthehook.protocol`**: Harness-agnostic `CanonicalEvent`, `CanonicalTool` (`READ_FILE`, `WRITE_FILE`, `EDIT_FILE`, `RUN_CMD`, `SEARCH`, `OTHER`), and `ControlDecision` schemas (Pydantic v2 with JSON Schema export for external UIs).
 - **`offthehook.adapters`**: Thin translation layers + safe hook installers for:
-  - **Google Antigravity** (`.agents/hooks.json`, camelCase, fail-open aware, `overwrite`/`overwriteResult`/`injectSteps`, `transcriptPath` tailer)
+  - **Google Antigravity** (`.agents/hooks.json`, camelCase, fail-open aware, `overwrite`/`overwriteResult`/`injectSteps`)
   - **Claude Code** (`.claude/settings.json`, command & native HTTP webhook hooks, `updatedInput`, exit code `2`)
   - **OpenAI Codex CLI** (`.codex/hooks.json`, `/hooks` trust notice, Starlark `execpolicy` helper)
 - **`offthehook.engine`**: Live traversal state machine tracking active ICM stage, loaded working set, rolling 8k-token budget, filesystem watcher, and composable policies (`ContractScopePolicy`, `FactoryGuardPolicy`, `CheckGatePolicy`, `TokenBudgetPolicy`, `AutoLinkCheckPolicy`).
 - **`offthehook.tracer`**: Runs a harness under a supervisor so that the Linux kernel reports every file its programs open, create, change, move, or delete, before it happens. See [How breakpoints work](#how-breakpoints-work).
-- **`offthehook.debugger`**: Real synchronous breakpoints (`on_stage_enter`, `on_violation`, `on_tool`, `on_path`, `on_stop`) with async `HoldQueue` for live `resume`, `step`, `deny`, `rewrite`, and `inject` from any UI.
-- **`offthehook.recorder`**: Append-only `events.jsonl` + file snapshots + `ReplayEngine` for time-travel scrubbing.
-- **`offthehook.viz` & `offthehook.server`**: UI-ready `GraphProjection` JSON, Mermaid/DOT exporters, FastAPI REST + `/ws/events` WebSocket server, and a zero-dependency stdlib hook shim (`python -m offthehook.server.shim`).
+- **`offthehook.debugger`**: Real synchronous breakpoints (`stage_enter`, `violation`, `tool_verb`, `path_glob`, `path_tool_verb`, `stop`, `step_next`, `next_hook`) with async `HoldQueue` for live `resume`, `step`, `deny`, and `rewrite` from any UI, each with an optional hint for the agent's next turn.
+- **`offthehook.recorder`**: Append-only event log per run (`.offthehook/runs/<run_id>.jsonl`) + file snapshots + `ReplayEngine` for time-travel scrubbing.
+- **`offthehook.viz` & `offthehook.server`**: UI-ready `GraphProjection` JSON, Mermaid/DOT exporters, FastAPI REST + `/ws/events` WebSocket server (including `/api/chat`, which starts a Claude Code run in the workspace), and a zero-dependency stdlib hook shim (`python -m offthehook.server.shim`).
 
 ## Quickstart
 
@@ -53,6 +53,16 @@ cd /path/to/icm-workspace
 oth run -- claude
 ```
 
+Two more commands work without the daemon:
+
+```bash
+# Print the workspace graph (mermaid, dot, or json) or a Codex execpolicy (starlark)
+oth export /path/to/icm-workspace --format mermaid
+
+# Show the state of the latest recorded run, or of --run-id, at step --seq
+oth replay /path/to/icm-workspace
+```
+
 OffTheHook does nothing in a project until you run `oth install` there. `oth serve` and `oth run` never install hooks, they only update ones that are already installed, for example after the folder was moved. A hook sends nothing unless the daemon at its address serves the same project. `oth uninstall` removes the hooks. If port 8765 is taken, use another one with `oth serve --port 8766` and `oth run --url http://127.0.0.1:8766`.
 
 ## How breakpoints work
@@ -74,6 +84,7 @@ A breakpoint is about what happens to a file, not about the command that does it
 
 ```bash
 docker run -it -p 127.0.0.1:8765:8765 -v "$PWD":/ws -w /ws <image with OffTheHook and your harness> bash
+oth install /ws --harness claude
 oth serve /ws --host 0.0.0.0 &
 oth run -- claude
 ```
@@ -89,4 +100,4 @@ Limits:
 - Workspace rules block the harness's own tools in Debug mode. When a program breaks a rule, that is recorded, and a **Policy violation** breakpoint can pause it.
 - Codex runs project hooks only in folders it trusts. Approve them with `/hooks` in Codex. Without hooks, `oth run` still pauses, but cannot name the tool call.
 - The harness's own command timeout keeps running during a pause. For Claude Code, `oth run` raises the default to 10 minutes unless `BASH_DEFAULT_TIMEOUT_MS` is set.
-- `oth run` needs Linux 5.9 or later on x86-64, ARM64, or RISC-V. Elsewhere it starts the harness without the supervisor and says so.
+- `oth run` needs Linux 5.9 or later on x86-64, ARM64, or RISC-V. If `kernel.yama.ptrace_scope` is 2 or higher, it also needs root. Elsewhere it starts the harness without the supervisor and says so.
